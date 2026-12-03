@@ -1,18 +1,22 @@
+from datetime import timedelta
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
-from django.contrib.gis.geos import Point
+from django.contrib.gis.geos import Point, Polygon
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
 from observations.models import (
     AnimalEncounter,
+    Area,
     Encounter,
     HatchlingMorphometricObservation,
     LightSourceObservation,
     LoggerObservation,
     NestTagObservation,
+    Survey,
+    SurveyMediaAttachment,
     TurtleHatchlingEmergenceObservation,
     TurtleHatchlingEmergenceOutlierObservation,
     TurtleNestDisturbanceObservation,
@@ -126,6 +130,69 @@ class HomeViewTests(ViewsTestCase):
         response = self.client.get(self.home_url)
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "Curation")
+
+
+class SurveyMergeViewTests(ViewsTestCase):
+    def setUp(self):
+        super().setUp()
+        self.site = Area.objects.create(
+            name="Survey merge test site",
+            geom=Polygon(((114.0, -33.0), (114.0, -31.0), (116.0, -31.0), (116.0, -33.0), (114.0, -33.0))),
+        )
+        start_time = timezone.now()
+        self.survey = Survey.objects.create(
+            site=self.site,
+            reporter=self.staff,
+            start_time=start_time,
+            end_time=start_time + timedelta(hours=2),
+        )
+        self.duplicate = Survey.objects.create(
+            site=self.site,
+            reporter=self.staff,
+            start_time=start_time + timedelta(minutes=30),
+            end_time=start_time + timedelta(minutes=90),
+            production=False,
+        )
+        self.enc.survey = self.duplicate
+        self.enc.save()
+        self.attachment = SurveyMediaAttachment.objects.create(
+            survey=self.duplicate,
+            attachment="survey/test-attachment.jpg",
+        )
+        self.merge_url = reverse("observations:survey-merge", kwargs={"pk": self.survey.pk})
+
+    def test_merge_form_displays_duplicate_survey(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.get(self.merge_url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, self.duplicate.make_label())
+
+    def test_merge_moves_encounters_and_attachments(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.post(self.merge_url, {"survey_duplicates": self.duplicate.pk})
+
+        self.assertRedirects(response, self.survey.get_absolute_url())
+        self.enc.refresh_from_db()
+        self.attachment.refresh_from_db()
+        self.duplicate.refresh_from_db()
+        self.assertEqual(self.enc.survey, self.survey)
+        self.assertEqual(self.attachment.survey, self.survey)
+        self.assertFalse(self.duplicate.production)
+
+    def test_merge_requires_a_duplicate_survey(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.post(self.merge_url, {})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFormError(response.context["form"], "survey_duplicates", "This field is required.")
+        self.enc.refresh_from_db()
+        self.attachment.refresh_from_db()
+        self.assertEqual(self.enc.survey, self.duplicate)
+        self.assertEqual(self.attachment.survey, self.duplicate)
 
 
 class EncounterViewTests(ViewsTestCase):
