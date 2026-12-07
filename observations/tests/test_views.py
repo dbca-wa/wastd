@@ -143,12 +143,14 @@ class SurveyMergeViewTests(ViewsTestCase):
         self.survey = Survey.objects.create(
             site=self.site,
             reporter=self.staff,
+            start_location=Point(115.0, -32.0, srid=4326),
             start_time=start_time,
             end_time=start_time + timedelta(hours=2),
         )
         self.duplicate = Survey.objects.create(
             site=self.site,
             reporter=self.staff,
+            start_location=Point(115.0, -32.0, srid=4326),
             start_time=start_time + timedelta(minutes=30),
             end_time=start_time + timedelta(minutes=90),
             production=False,
