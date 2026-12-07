@@ -1863,7 +1863,6 @@ wheels = [
 
 [[package]]
 name = "wastd"
-develop
 version = "2.5.6"
 source = { virtual = "." }
 dependencies = [
