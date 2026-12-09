@@ -382,7 +382,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
         turtle.observations.forEach(obs => {
             const obsHtml = `
-                <div class="card mb-3 observation-card">
+                <div class="card mb-3 observation-card"
+                    data-entry-id="${obs.data_entry_id || ''}">
                     <div class="card-body">
                         <div class="form-row">
                             <div class="col-md-1">
@@ -436,6 +437,51 @@ document.addEventListener('DOMContentLoaded', function() {
                 </div>
             `;
             observationContainer.insertAdjacentHTML('beforeend', obsHtml);
+        });
+    }
+
+    // Entry ID search within the currently loaded turtle's observations.
+    const entrySearchButton = document.getElementById('searchEntryBtn');
+    const entrySearchInput = document.getElementById('entryIdSearch');
+    const entrySearchResult = document.getElementById('entrySearchResult');
+
+    if (entrySearchButton && entrySearchInput && entrySearchResult) {
+        entrySearchButton.addEventListener('click', function () {
+            const entryId = entrySearchInput.value.trim();
+
+            const cards = document.querySelectorAll(
+                '#observationContainer .observation-card'
+            );
+
+            cards.forEach(card => {
+                card.classList.remove('border-primary', 'shadow');
+            });
+
+            if (!/^[1-9]\d*$/.test(entryId)) {
+                entrySearchResult.textContent =
+                    'Please enter a valid Entry ID.';
+                return;
+            }
+
+            const matchingCard = Array.from(cards).find(
+                card => card.dataset.entryId === entryId
+            );
+
+            if (!matchingCard) {
+                entrySearchResult.textContent =
+                    'No matching Entry ID found for this turtle.';
+                return;
+            }
+
+            matchingCard.classList.add('border-primary', 'shadow');
+
+            matchingCard.scrollIntoView({
+                behavior: 'smooth',
+                block: 'center'
+            });
+
+            entrySearchResult.textContent =
+                `Entry ID ${entryId} found.`;
         });
     }
 
