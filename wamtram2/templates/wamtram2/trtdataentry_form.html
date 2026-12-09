@@ -829,6 +829,11 @@
       </div>
     </div>
   </div>
+  <!-- Egg Datasheet prototype -->
+  <div id="eggDatasheetSection" style="display: none;">
+      {% include "wamtram2/egg_datasheet.html" %}
+  </div>
+
   <!-- Fifth part: Injuries -->
   <div class="card border-dark mb-3">
     <div class="card-header"><strong>Injuries</strong></div>
@@ -1075,6 +1080,59 @@
       {% endif %}
     </div>
   </div>
+  <div
+    class="modal fade"
+    id="eggDatasheetPrompt"
+    tabindex="-1"
+    role="dialog"
+    aria-labelledby="eggDatasheetPromptLabel"
+    aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered" role="document">
+
+        <div class="modal-content">
+
+            <div class="modal-header">
+                <h5 class="modal-title" id="eggDatasheetPromptLabel">
+                    Egg Datasheet
+                </h5>
+
+                <button
+                    type="button"
+                    class="close"
+                    data-dismiss="modal"
+                    aria-label="Close"
+                >
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+
+            <div class="modal-body">
+                Would you like to complete an Egg Datasheet?
+            </div>
+
+            <div class="modal-footer">
+
+                <button
+                    type="button"
+                    class="btn btn-secondary"
+                    data-dismiss="modal"
+                >
+                    Not now
+                </button>
+
+                <button
+                    type="button"
+                    class="btn btn-primary"
+                    id="openEggDatasheet"
+                >
+                    Complete Egg Datasheet
+                </button>
+
+            </div>
+
+        </div>
+    </div>
+</div>
   <!-- Summary Modal -->
   <div class="modal fade" 
       id="summaryModal" 
@@ -1737,6 +1795,33 @@
       });
     });
   });
-</script>
+  document.addEventListener('DOMContentLoaded', function() {
+    const clutchField = document.getElementById('id_clutch_completed');
+    const eggSection = document.getElementById('eggDatasheetSection');
+    const eggPrompt = $('#eggDatasheetPrompt');
+    const openEggButton = document.getElementById('openEggDatasheet');
 
+    if (!clutchField || !eggSection || !openEggButton) {
+        return;
+    }
+
+    clutchField.addEventListener('change', function() {
+        if (this.value === 'Y') {
+            eggPrompt.modal('show');
+        } else {
+            eggSection.style.display = 'none';
+        }
+    });
+
+    openEggButton.addEventListener('click', function() {
+        eggPrompt.modal('hide');
+        eggSection.style.display = 'block';
+        eggSection.scrollIntoView({
+            behavior: 'smooth',
+            block: 'start'
+        });
+    });
+});
+</script>
+<script src="{% static 'js/egg_datasheet.js' %}"></script>
 {% endblock %}

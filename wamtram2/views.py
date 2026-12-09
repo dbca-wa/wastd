@@ -6209,6 +6209,7 @@ class TurtleManagementView(LoginRequiredMixin, SuperUserRequiredMixin, TemplateV
 
                 observation_data.append({
                     "observation_id": obs.pk,
+                    "data_entry_id": entry.data_entry_id if entry else None,
                     "date_time": obs.observation_date.strftime("%Y-%m-%dT%H:%M"),
                     "observation_status": obs.observation_status,
                     "alive": str(obs.alive),
