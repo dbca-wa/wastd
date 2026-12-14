@@ -9,6 +9,8 @@
         }
 
         const map = field._map;
+        // Preserve high-precision GPS coordinates when Leaflet serializes geometry.
+        field.store.options.precision = 15;
         const mapContainer = map.getContainer();
 
         if (document.getElementById("encounter-exact-coordinates")) {
