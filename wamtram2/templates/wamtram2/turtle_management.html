@@ -325,6 +325,27 @@
                 <!-- Observation Information Tab -->
                 <div id="observationInfo" class="tab-pane active">
                     <div class="section-card">
+                        <div class="form-row align-items-end mb-3">
+                            <div class="col-md-3">
+                                <label for="entryIdSearch">Find Observation by Entry ID</label>
+                                <input
+                                    type="number"
+                                    class="form-control"
+                                    id="entryIdSearch"
+                                    min="1"
+                                    step="1"
+                                    placeholder="Enter Entry ID"
+                                >
+                            </div>
+
+                            <div class="col-md-auto">
+                                <button type="button" class="btn btn-primary" id="searchEntryBtn">
+                                    Search
+                                </button>
+                            </div>
+                        </div>
+
+                        <div id="entrySearchResult" class="mb-3" role="status" aria-live="polite"></div>
                         <!-- Container for Observations -->
                         <div id="observationContainer">
                             <!-- Observations will be dynamically inserted here -->
