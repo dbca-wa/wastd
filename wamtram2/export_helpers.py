@@ -1217,6 +1217,11 @@ def get_processed_export_row(entry, context):
         "PIT_TAGS": _join(pit_tag_ids),
         "PIT_TAG_DETAILS": _join(pit_tag_details),
 
+        "PIT_TAG_1": _list_item(pit_tag_ids, 0),
+        "PIT_TAG_2": _list_item(pit_tag_ids, 1),
+        "PIT_TAG_3": _list_item(pit_tag_ids, 2),
+        "PIT_TAG_4": _list_item(pit_tag_ids, 3),
+
         "LOCATION_CODE": _raw_fk(location, "location_code") or _attr(location, "location_code"),
         "OBSERVED_LOCATION_CODE": _raw_fk(location, "location_code") or _attr(location, "location_code"),
         "OBSERVED_LOCATION_NAME": _attr(location, "location_name"),

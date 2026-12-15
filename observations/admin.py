@@ -1288,7 +1288,10 @@ class EncounterAdmin(FSMTransitionMixin, LeafletGeoAdmin, VersionAdmin):
 
     class Media:
         css = {"all": ("css/leaflet_widget.css",)}
-        js = ("js/leaflet_fix.js",)
+        js = (
+            "js/leaflet_fix.js",
+            "js/encounter_coordinates.js",
+        )
 
     class QAStatusFilter(SimpleListFilter):
         title = "QA status"

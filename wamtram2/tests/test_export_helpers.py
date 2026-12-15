@@ -118,6 +118,91 @@ class ProcessedExportRowTests(SimpleTestCase):
             row["NEW_TURTLE"],
             "Y",
         )
+    def test_processed_export_pit_tag_columns(self):
+        _, observation, context = make_processed_export_test_data()
+
+        pit_ids = [
+            "900006000139334",
+            "900119000526346",
+            "900119000576977",
+            "900006000149907",
+        ]
+
+        context["pit_tag_states"] = {
+            "P": "Present - Read OK",
+        }
+
+        context["recorded_pit_tags"][observation.observation_id] = [
+            obj(
+                pittag_id_id=pit_id,
+                pit_tag_state_id="P",
+                pit_tag_position="LF",
+                comments="Test PIT tag",
+            )
+            for pit_id in pit_ids
+        ]
+
+        row = processed_row_dict(
+            get_processed_export_row(observation, context)
+        )
+
+        for index, pit_id in enumerate(pit_ids, start=1):
+            self.assertEqual(
+                row[f"PIT_TAG_{index}"],
+                pit_id,
+            )
+
+        self.assertEqual(
+            row["PIT_TAGS"],
+            "; ".join(pit_ids),
+        )
+
+        for pit_id in pit_ids:
+            self.assertIn(
+                f"PIT={pit_id}",
+                row["PIT_TAG_DETAILS"],
+            )
+
+        self.assertIn(
+            "State=Present - Read OK",
+            row["PIT_TAG_DETAILS"],
+        )
+        self.assertIn(
+            "Position=LF",
+            row["PIT_TAG_DETAILS"],
+        )
+        self.assertIn(
+            "Comment=Test PIT tag",
+            row["PIT_TAG_DETAILS"],
+        )
+
+    def test_processed_export_pit_tag_empty_columns(self):
+        _, observation, context = make_processed_export_test_data()
+
+        pit_ids = [
+            "900006000139334",
+            "900119000526346",
+        ]
+
+        context["recorded_pit_tags"][observation.observation_id] = [
+            obj(
+                pittag_id_id=pit_id,
+                pit_tag_state_id="P",
+                pit_tag_position="",
+                comments="",
+            )
+            for pit_id in pit_ids
+        ]
+
+        row = processed_row_dict(
+            get_processed_export_row(observation, context)
+        )
+
+        self.assertEqual(row["PIT_TAG_1"], pit_ids[0])
+        self.assertEqual(row["PIT_TAG_2"], pit_ids[1])
+        self.assertEqual(row["PIT_TAG_3"], "")
+        self.assertEqual(row["PIT_TAG_4"], "")
+        self.assertEqual(row["PIT_TAGS"], "; ".join(pit_ids))
 
     def test_processed_export_location_uses_observation_place_location(self):
         turtle_location = obj(location_code="DB", location_name="Dampier")
