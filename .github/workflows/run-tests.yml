@@ -16,7 +16,7 @@ permissions:
 jobs:
   run_tests:
     name: Run Django Tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       DATABASE_URL: postgis://postgres:postgres@localhost:5432/postgres
       LOCAL_MEDIA_STORAGE: true
