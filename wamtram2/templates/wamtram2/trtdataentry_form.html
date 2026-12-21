@@ -1535,6 +1535,12 @@
           event.preventDefault();
   
           let summaryHTML = '<ul>';
+          const escapeSummaryHtml = (value) => String(value)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
 
           const tag_fields = [
           'recapture_left_tag_id', 'recapture_left_tag_id_2', 'recapture_left_tag_id_3',
@@ -1589,7 +1595,7 @@
                           summaryHTML += `
                               <li class="species-row">
                                   <div class="species-content">
-                                      <span class="species-highlight ${requiredClass}"><strong>${labelText}:</strong> ${inputValue}</span>
+                                      <span class="species-highlight ${requiredClass}"><strong>${escapeSummaryHtml(labelText)}:</strong> ${escapeSummaryHtml(inputValue)}</span>
                                   </div>
                                   <div class="form-check mr-5">
                                       <input type="checkbox" class="form-check-input" id="speciesConfirmCheckbox">
@@ -1599,9 +1605,9 @@
                               `;
                       }  else if (inputId === 'id_latitude') {
                         inputValue = '-' + inputValue;
-                        summaryHTML += `<li><span class="${requiredClass}"><strong>${labelText}:</strong> ${inputValue}</span></li>`;
+                        summaryHTML += `<li><span class="${requiredClass}"><strong>${escapeSummaryHtml(labelText)}:</strong> ${escapeSummaryHtml(inputValue)}</span></li>`;
                       } else {
-                          summaryHTML += `<li><span class="${requiredClass}"><strong>${labelText}:</strong> ${inputValue}</span></li>`;
+                          summaryHTML += `<li><span class="${requiredClass}"><strong>${escapeSummaryHtml(labelText)}:</strong> ${escapeSummaryHtml(inputValue)}</span></li>`;
                       }
                   }
               }
