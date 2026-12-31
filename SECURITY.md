@@ -55,31 +55,5 @@ are identified within project dependencies and/or outputs, updates to mitigate
 those issues will be incorporated into our normal development cycle and
 mitigated as soon as practical.
 
-### Dependency and container scan operations
-
-- **Pull requests:** OSV-Scanner compares `uv.lock` to the target branch
-  (`main` or `develop`), reporting newly introduced known vulnerabilities.
-  Existing findings should be triaged separately. A failed comparison or new
-  finding fails the dependency scan check; repository rulesets determine
-  whether the check is required for merge.
-- **Daily:** full lockfile scanning runs on the default branch; the
-  multi-architecture image build scans OS and language packages for both
-  linux/amd64 and linux/arm64 using the exact image digests. Image scans also
-  run after applicable pushes and manual builds. Findings do not by
-  themselves fail the image workflow; scanner or reporting failures do.
-- **Weekly:** Dependabot proposes Python, GitHub Actions and Docker dependency
-  updates. Review update PRs and require appropriate tests before merging.
-
-Use GitHub Security / Code scanning for individual findings and the Actions
-run summary for a per-architecture severity and fix-availability overview.
-Counts are occurrences per scan target and should not be added across
-architectures as unique CVEs. Scanning the newly built images does not prove
-that the same image is deployed in production or that all third-party OS
-packages are covered.
-
-During triage, check whether the finding affects deployed versions, whether
-an exploit or fix exists, and assign an owner and due date in the approved
-internal tracking system. Apply the mitigation targets above, record any
-approved time-limited exceptions and verify remediation with a fresh scan
-and deployment confirmation. Do not create public vulnerability-tracking
-issues or publish sensitive diagnostic details.
+For operational guidance, see the
+[vulnerability management runbook](docs/vulnerability-management.md).
