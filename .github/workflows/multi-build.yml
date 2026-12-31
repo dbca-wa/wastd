@@ -133,6 +133,9 @@ jobs:
           DOCKER_BUILDKIT: 1
         with:
           context: .
+          # A cached apt layer does not pick up security updates by itself.
+          pull: true
+          no-cache: ${{ github.event_name == 'schedule' }}
           platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
           annotations: ${{ steps.meta.outputs.annotations }}

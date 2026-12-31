@@ -72,6 +72,16 @@ jobs:
           # Verify the actual production image, native libraries and ODBC registration.
           docker exec wastd-smoke-app python --version
           docker exec wastd-smoke-app python -c 'from django.contrib.gis.gdal import SpatialReference; import pandas, PIL, psycopg, pyodbc; assert SpatialReference(4326).srid == 4326; assert "ODBC Driver 18 for SQL Server" in pyodbc.drivers()'
+          docker exec wastd-smoke-app python -c 'import ctypes; ctypes.CDLL("libmagic.so.1"); ctypes.CDLL("libpq.so.5")'
+          docker exec wastd-smoke-app gdalinfo --version
+          docker exec wastd-smoke-app projinfo EPSG:4326
+          # Fail if build-only tools or Linux development headers re-enter the runtime.
+          for package in gcc binutils python3-dev libpq-dev libmagic-dev linux-libc-dev; do
+            if docker exec wastd-smoke-app dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null | grep -qx installed; then
+              echo "::error::Unexpected runtime development package: $package"
+              exit 1
+            fi
+          done
           docker exec wastd-smoke-app python manage.py check
 
           for attempt in {1..30}; do
@@ -83,3 +93,43 @@ jobs:
           done
           echo "::error::Container never became live and ready"
           exit 1
+
+      - name: Synthetic SQL Server and PostGIS page UAT
+        if: matrix.arch == 'amd64'
+        env:
+          # Developer edition, isolated synthetic CI only; authorized for this test.
+          WASTD_SQL_TEST_EULA: 'Y'
+        run: bash scripts/ci/run-database-uat.sh mssql
+
+      - name: Scan candidate image for high and critical vulnerabilities (report only)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.*
+        env:
+          TRIVY_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-db
+          TRIVY_PLATFORM: linux/${{ matrix.arch }}
+        with:
+          scan-type: 'image'
+          scanners: 'vuln'
+          image-ref: 'wastd:pr-validation'
+          vuln-type: 'os,library'
+          severity: 'HIGH,CRITICAL'
+          exit-code: '0'
+          format: 'json'
+          output: 'trivy-pr-results.json'
+
+      - name: Summarise candidate scan
+        shell: bash
+        run: |
+          set -euo pipefail
+          jq -e '.Results | type == "array"' trivy-pr-results.json > /dev/null
+          {
+            echo "### Candidate image vulnerability scan (${{ matrix.arch }})"
+            echo "Report only; no registry push or SARIF upload."
+            jq -r '
+              [.Results[] | .Vulnerabilities[]?] as $findings
+              | "Critical: \($findings | map(select(.Severity == "CRITICAL")) | length)",
+                "High: \($findings | map(select(.Severity == "HIGH")) | length)",
+                "Linux development header findings: \($findings | map(select(.PkgName == "linux-libc-dev")) | length)",
+                ($findings | map(select(.Severity == "CRITICAL")) | unique_by([.VulnerabilityID, .PkgName, .InstalledVersion])[]
+                  | "- \(.VulnerabilityID) / \(.PkgName) \(.InstalledVersion) (fixed: \(.FixedVersion // "not reported"))")
+            ' trivy-pr-results.json
+          } >> "$GITHUB_STEP_SUMMARY"
