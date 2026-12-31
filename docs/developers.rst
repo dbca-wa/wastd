@@ -289,7 +289,7 @@ Safety and scope boundaries
   production TLS/networking and operational UAT need separate validation.
 
 Definition of done (initial Phase 3 milestone)
----------------------------------------------
+----------------------------------------------
 
 * All four P0 journeys pass in a clean AMD64 PR CI run without real data
   or manual Docker setup; the same suite can be started manually in CI.
