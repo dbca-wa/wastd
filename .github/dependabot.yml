@@ -18,3 +18,10 @@ updates:
       interval: 'weekly'
     commit-message:
       prefix: '[docker] '
+    # Feature releases require an intentional compatibility upgrade; patch
+    # rebuilds on the current Python series continue as normal.
+    ignore:
+      - dependency-name: 'python'
+        update-types:
+          - 'version-update:semver-minor'
+          - 'version-update:semver-major'
