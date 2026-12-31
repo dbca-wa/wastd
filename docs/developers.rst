@@ -167,6 +167,67 @@ Tests are structured into:
     * Consequences: what will happen if I hit this button?
 
 
+Database integration test conventions
+=====================================
+
+How to run
+----------
+
+* Normally no local database setup is required. Open or update a PR targeting
+  main or develop that changes Docker/runtime dependencies, CI scripts,
+  WAMTRAM2, marine mammal incidents, users or shared WAStD settings.
+  Inspect the Docker PR validation workflow under the PR Checks tab.
+  The AMD64 job runs the SQL Server and PostGIS integration tests; the ARM64
+  job validates its native runtime and image but skips SQL Server integration.
+* To repeat a run, use the existing Actions rerun controls. To run the suite
+  on an eligible repository branch outside a PR, use Actions > Docker PR
+  validation > Run workflow. A fork PR can trigger checks by updating its
+  branch; manual dispatch availability depends on repository permissions.
+* For an optional PostGIS-only local check, use Docker and a disposable
+  environment. From the repository root, if Docker is available, run::
+
+      docker build --pull --tag wastd:pr-validation .
+      bash scripts/ci/run-database-integration.sh postgis
+
+  The script uses fixed temporary container/network names, so do not run it
+  concurrently with another instance. SQL Server Developer runs in the
+  authorised isolated CI environment; do not enable it on other environments
+  without the appropriate licence authorisation.
+
+When to add or update a test
+----------------------------
+
+* Add a focused regression test for a bug fix or new/changed business workflow.
+  Start with a unit or Django view test; add a database integration scenario
+  when it needs actual SQL Server/PostGIS behaviour, relations, persistence,
+  GIS operations, or cross-component interactions.
+* A routine dependency bump normally reuses the existing scenarios; add a
+  targeted test if release changes affect behaviour outside existing coverage.
+  Do not copy the entire suite or create a PR-specific test script.
+* Keep related scenarios in ``scripts/ci/test-database-integration.py`` for
+  now, following ``run_wamtram`` and ``run_incident``. Factor into smaller
+  modules only when the suite grows enough to justify it.
+* Start from a deterministic synthetic fixture, exercise the actual Django
+  URL/view and form or API, assert the HTTP status and relevant user-visible
+  response, then reload and verify persisted database or file state. Cover
+  failure paths (validation/permissions/CSRF as relevant), not just HTTP 200.
+* Use the appropriate database alias; add only necessary model tables to the
+  fixture, including required relationships. Never use production data,
+  connection strings, user credentials, real personal information or external
+  services. Use synthetic users with the intended permissions; use a
+  non-superuser for authorisation tests.
+
+Definition of done
+------------------
+
+The PR identifies the test scenarios changed (or says existing tests are
+sufficient), links the successful CI run, explains any coverage gaps, and
+includes a readable assertion that would fail if the expected behaviour
+regressed. Keep assertions deterministic, independent and meaningful.
+Failures must fail CI, not be bypassed or suppressed. Review the report
+before merging; continue to use targeted manual UAT for real-user workflows
+and production-specific behaviour not represented by the synthetic fixture.
+
 Phase 3: Automated browser end-to-end testing (planned)
 =======================================================
 
