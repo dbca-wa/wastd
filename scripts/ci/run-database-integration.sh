@@ -52,4 +52,4 @@ docker run --rm -i --network wastd-uat --tmpfs /app/media:uid=1000,gid=1000 \
   -e DB_HOST=uat-sql -e DB_NAME=wastd_uat -e DB_PORT=1433 -e DB_USERNAME=sa -e DB_PASSWORD="$sql_password" \
   -e 'DB_EXTRA_PARAMS=Encrypt=yes;TrustServerCertificate=yes' \
   -e LOCAL_MEDIA_STORAGE=true -e ALLOWED_HOSTS=localhost -e SECRET_KEY="$django_key" \
-  wastd:pr-validation python - < scripts/ci/test-database-uat.py
+  wastd:pr-validation python - < scripts/ci/test-database-integration.py
