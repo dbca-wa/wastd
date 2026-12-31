@@ -1,0 +1,91 @@
+name: Kubernetes configuration scan
+
+on:
+  pull_request:
+    branches: [main, develop]
+    paths:
+      - 'kustomize/**'
+      - '.github/workflows/kubernetes-security.yml'
+  push:
+    branches: [main, develop]
+    paths:
+      - 'kustomize/**'
+      - '.github/workflows/kubernetes-security.yml'
+  schedule:
+    # Monday 06:33 AWST.
+    - cron: '33 22 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  security-events: write
+
+jobs:
+  scan:
+    name: Scan rendered ${{ matrix.overlay }} manifests
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        overlay: [uat, prod]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Render Kustomize overlay without runtime secrets
+        env:
+          OVERLAY: ${{ matrix.overlay }}
+        shell: bash
+        run: |
+          # Render only tracked manifests in a temporary directory.
+          # Never read the deployment environment or contact a cluster.
+          source_dir="$(mktemp -d)"
+          trap 'rm -rf "$source_dir"' EXIT
+          git archive HEAD kustomize | tar -xf - -C "$source_dir"
+          printf '%s\n' 'CI_SCAN_PLACEHOLDER=not-a-real-secret' > "$source_dir/kustomize/overlays/$OVERLAY/.env"
+          mkdir -p .security-scan/rendered
+          kubectl kustomize "$source_dir/kustomize/overlays/$OVERLAY" > ".security-scan/rendered/$OVERLAY.yaml"
+          # Detect an empty or incomplete render rather than reporting a clean scan.
+          test -s ".security-scan/rendered/$OVERLAY.yaml"
+          grep -qx 'kind: Deployment' ".security-scan/rendered/$OVERLAY.yaml"
+          grep -qx 'kind: CronJob' ".security-scan/rendered/$OVERLAY.yaml"
+
+      - name: Scan rendered Kubernetes configuration
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.*
+        with:
+          scan-type: 'config'
+          scan-ref: '.security-scan/rendered'
+          scanners: 'misconfig'
+          severity: 'UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL'
+          exit-code: '0'
+          format: 'sarif'
+          output: 'kubernetes-results.sarif'
+
+      - name: Summarise configuration scan
+        env:
+          OVERLAY: ${{ matrix.overlay }}
+        run: |
+          jq -e '.version == "2.1.0" and (.runs | type == "array" and length > 0)' kubernetes-results.sarif > /dev/null
+          {
+            echo "### Kubernetes configuration scan — $OVERLAY"
+            echo ""
+            echo "Reported misconfiguration occurrences: $(jq '[.runs[].results[]?] | length' kubernetes-results.sarif)"
+            echo ""
+            echo "See GitHub Security / Code scanning for details. Results refer to generated manifests; trace fixes back to the corresponding Kustomize base or overlay."
+            echo "This is static configuration analysis, not a scan of the live Kubernetes cluster."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload configuration results to GitHub Security
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: 'kubernetes-results.sarif'
+          category: trivy-kubernetes-${{ matrix.overlay }}
+
+      - name: Report incomplete scan
+        if: failure()
+        run: |
+          echo "### Kubernetes configuration scan — incomplete" >> "$GITHUB_STEP_SUMMARY"
+          echo "A render, scan or reporting step failed. Do not interpret this run as a clean result." >> "$GITHUB_STEP_SUMMARY"
