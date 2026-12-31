@@ -4,8 +4,8 @@ name: Build multi-architecture Docker Image with separate GitHub Runners and run
 
 on:
   schedule:
-    # 0523 AWST, Mon-Fri
-    - cron: '23 21 * * 1-5'
+    # 05:23 AWST daily (including weekends for security monitoring).
+    - cron: '23 21 * * *'
   push:
     branches:
       - main
@@ -281,32 +281,116 @@ jobs:
           docker buildx imagetools inspect '${{ env.GHCR_IMAGE }}:${{ steps.meta.outputs.version }}'
 
   scan:
-    # This job scans the merged Docker manifest produced in the previous job for security vulnerabilities
-    # and uploads any to the GitHub Security tab.
-    name: Docker image vulnerability scan
+    # Scan the exact per-platform digests from this build, not a mutable registry tag.
+    # Findings are reported without failing the build; scanner/upload failures fail CI.
+    name: Docker image vulnerability scan (${{ matrix.arch }})
     runs-on: ubuntu-latest
-    continue-on-error: true # If vulnerability scan fails, the workflow can still complete successfully.
     needs:
       - merge
-      # This job depends on the merge job to complete before it starts.
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
     permissions:
       contents: read
+      actions: read
       packages: read
       security-events: write
     steps:
+      - name: Download platform digest
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: digests-linux-${{ matrix.arch }}
+          path: /tmp/scan-digest
+
+      - name: Resolve immutable image reference
+        id: image
+        shell: bash
+        run: |
+          shopt -s nullglob
+          files=(/tmp/scan-digest/*)
+          if [[ ${#files[@]} -ne 1 || ! -f "${files[0]}" ]]; then
+            echo "::error::Expected exactly one platform digest artifact"
+            exit 1
+          fi
+          digest="${files[0]##*/}"
+          if [[ ! "$digest" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Invalid image digest"
+            exit 1
+          fi
+          echo "ref=${GHCR_IMAGE}@sha256:$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Run Trivy vulnerability scanner
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.*
         env:
           TRIVY_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-db
+          TRIVY_PLATFORM: linux/${{ matrix.arch }}
         with:
           scan-type: 'image'
           scanners: 'vuln'
-          image-ref: ${{ env.GHCR_IMAGE }}
-          vuln-type: 'library'
-          severity: 'HIGH,CRITICAL'
-          format: 'sarif'
-          output: 'trivy-results.sarif'
+          image-ref: ${{ steps.image.outputs.ref }}
+          vuln-type: 'os,library'
+          severity: 'UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL'
+          exit-code: '0'
+          list-all-pkgs: 'true'
+          format: 'json'
+          output: 'trivy-results.json'
+
+      - name: Summarise vulnerability scan
+        env:
+          IMAGE_REF: ${{ steps.image.outputs.ref }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          # Aggregate occurrences (package/vulnerability pairs per scan target).
+          # Keep individual vulnerability details in the Security tab.
+          # WAStD contains both OS packages and Python dependencies. Require
+          # evidence of both targets and the intended architecture, even if clean.
+          if ! jq -e --arg arch "$ARCH" '
+            .SchemaVersion != null and .ArtifactName != null
+            and .Metadata.ImageConfig.architecture == $arch
+            and any(.Results[]?; .Class == "os-pkgs")
+            and any(.Results[]?; .Class == "lang-pkgs")
+          ' trivy-results.json > /dev/null; then
+            echo "::error::Trivy report does not confirm the expected architecture and package coverage"
+            exit 1
+          fi
+          {
+            echo "### Container vulnerability scan — linux/$ARCH"
+            echo ""
+            echo "Image: \`$IMAGE_REF\`"
+            echo ""
+            echo "| Severity | OS | Libraries | Total | Fix available |"
+            echo "| --- | ---: | ---: | ---: | ---: |"
+            jq -r '
+              [.Results[]? as $target | $target.Vulnerabilities[]? |
+                {class: $target.Class, severity: .Severity, fixed: (.FixedVersion // "")}] as $findings
+              | ["CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"][] as $severity
+              | ($findings | map(select(.severity == $severity))) as $rows
+              | "| \($severity) | \($rows | map(select(.class == "os-pkgs")) | length) | \($rows | map(select(.class == "lang-pkgs")) | length) | \($rows | length) | \($rows | map(select(.fixed != "")) | length) |"
+            ' trivy-results.json
+            echo ""
+            echo "Counts are per architecture and may overlap. This is a build snapshot, not a production deployment inventory."
+            echo "Review and triage findings in the repository Security tab."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Convert report to SARIF
+        run: trivy convert --format sarif --output trivy-results.sarif trivy-results.json
+
       - name: Upload scan results to GitHub Security tab
-        uses: github/codeql-action/upload-sarif@v4.39.7
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: 'trivy-results.sarif'
+          category: trivy-image-linux-${{ matrix.arch }}
+
+      - name: Report incomplete scan
+        if: failure()
+        run: |
+          echo "### Container vulnerability scan — incomplete" >> "$GITHUB_STEP_SUMMARY"
+          echo "A scan or reporting step failed. Do not interpret this run as a clean result." >> "$GITHUB_STEP_SUMMARY"
