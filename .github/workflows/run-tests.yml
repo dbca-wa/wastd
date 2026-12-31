@@ -48,6 +48,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Test vulnerability summary
+        run: python3 -m unittest discover -s scripts/ci -p test_summarise_trivy.py
+
       - name: Run DOM safety regression tests
         run: node --test scripts/ci/test-dom-safety.mjs
 

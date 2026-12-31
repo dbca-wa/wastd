@@ -1,4 +1,4 @@
-"""Synthetic integration UAT, executed in the candidate image on isolated CI.
+"""Synthetic database integration tests, executed in the candidate image on isolated CI.
 
 Uses actual Django views/templates, MSSQL ODBC, PostGIS and local file storage.
 The WAMTRAM2 legacy schema is represented by the relevant Django model tables;
@@ -100,7 +100,7 @@ def main():
     run_incident(client)
     if not POSTGIS_ONLY:
         run_wamtram(client, org)
-    print('ALL SYNTHETIC DATABASE UAT PASSED')
+    print('ALL SYNTHETIC DATABASE INTEGRATION TESTS PASSED')
 
 
 def run_wamtram(client, org):

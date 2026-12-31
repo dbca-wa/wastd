@@ -11,6 +11,11 @@ on:
       - '.github/workflows/docker-validation.yml'
       - '.github/workflows/run-tests.yml'
       - 'scripts/ci/**'
+      # Run integration checks when the covered business flows or shared settings change.
+      - 'wamtram2/**'
+      - 'marine_mammal_incidents/**'
+      - 'users/**'
+      - 'wastd/**'
   workflow_dispatch:
 
 permissions:
@@ -94,12 +99,12 @@ jobs:
           echo "::error::Container never became live and ready"
           exit 1
 
-      - name: Synthetic SQL Server and PostGIS page UAT
+      - name: Database Integration Tests (SQL Server & PostGIS)
         if: matrix.arch == 'amd64'
         env:
-          # Developer edition, isolated synthetic CI only; authorized for this test.
+          # Developer edition, isolated synthetic CI only; no production data or network.
           WASTD_SQL_TEST_EULA: 'Y'
-        run: bash scripts/ci/run-database-uat.sh mssql
+        run: bash scripts/ci/run-database-integration.sh mssql
 
       - name: Scan candidate image for high and critical vulnerabilities (report only)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.*
@@ -113,14 +118,22 @@ jobs:
           vuln-type: 'os,library'
           severity: 'HIGH,CRITICAL'
           exit-code: '0'
+          list-all-pkgs: 'true'
           format: 'json'
           output: 'trivy-pr-results.json'
 
       - name: Summarise candidate scan
         shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
-          jq -e '.Results | type == "array"' trivy-pr-results.json > /dev/null
+          jq -e --arg arch "$ARCH" '
+            .SchemaVersion != null and .ArtifactName != null
+            and .Metadata.ImageConfig.architecture == $arch
+            and any(.Results[]?; .Class == "os-pkgs")
+            and any(.Results[]?; .Class == "lang-pkgs")
+          ' trivy-pr-results.json > /dev/null
           {
             echo "### Candidate image vulnerability scan (${{ matrix.arch }})"
             echo "Report only; no registry push or SARIF upload."
@@ -133,3 +146,55 @@ jobs:
                   | "- \(.VulnerabilityID) / \(.PkgName) \(.InstalledVersion) (fixed: \(.FixedVersion // "not reported"))")
             ' trivy-pr-results.json
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload raw candidate Trivy JSON
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: candidate-trivy-report-${{ matrix.arch }}
+          path: trivy-pr-results.json
+          if-no-files-found: error
+          retention-days: 7
+
+  report:
+    name: Combined candidate vulnerability report
+    runs-on: ubuntu-24.04
+    needs: [validate]
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Confirm both validations completed
+        env:
+          VALIDATION_RESULT: ${{ needs.validate.result }}
+        run: |
+          if [[ "$VALIDATION_RESULT" != "success" ]]; then
+            echo "## Combined candidate report — incomplete" >> "$GITHUB_STEP_SUMMARY"
+            echo "Both architecture validations must succeed before findings can be combined." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download both candidate reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: candidate-trivy-report-*
+          path: /tmp/trivy-reports
+          merge-multiple: false
+
+      - name: Group critical and high findings
+        run: |
+          python3 scripts/ci/summarise_trivy.py \
+            --high-critical-only \
+            --amd64 /tmp/trivy-reports/candidate-trivy-report-amd64/trivy-pr-results.json \
+            --arm64 /tmp/trivy-reports/candidate-trivy-report-arm64/trivy-pr-results.json \
+            >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report incomplete summary
+        if: failure()
+        run: |
+          echo "Combined reporting failed. Do not interpret missing findings as a clean scan." >> "$GITHUB_STEP_SUMMARY"
