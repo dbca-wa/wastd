@@ -1,4 +1,4 @@
-name: Dependency risk labels
+name: Dependency merge risk and vulnerability labels
 
 on:
   pull_request_target:
