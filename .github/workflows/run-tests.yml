@@ -48,16 +48,27 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Resolve and validate Docker Python version
+        id: runtime
+        run: |
+          version="$(bash scripts/ci/python-runtime.sh)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          python-version: '3.13'
+          python-version: ${{ steps.runtime.outputs.version }}
           enable-cache: true
 
       - name: Install dependencies
-        run: uv sync --locked
+        env:
+          PYTHON_VERSION: ${{ steps.runtime.outputs.version }}
+        run: |
+          uv sync --locked --python "$PYTHON_VERSION"
+          .venv/bin/python -c 'import os, sys; expected = tuple(map(int, os.environ["PYTHON_VERSION"].split("."))); assert sys.version_info[:len(expected)] == expected, sys.version; print(sys.version)'
+          uv pip check
 
       - name: Run unit tests
         run: |
-          uv run python manage.py collectstatic
-          uv run python manage.py test --noinput --failfast --verbosity 0 --settings wastd.test-settings
+          .venv/bin/python manage.py collectstatic
+          .venv/bin/python manage.py test --noinput --failfast --verbosity 0 --settings wastd.test-settings

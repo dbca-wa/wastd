@@ -1,0 +1,85 @@
+name: Docker PR validation
+
+on:
+  pull_request:
+    branches: [main, develop]
+    paths:
+      - Dockerfile
+      - pyproject.toml
+      - uv.lock
+      - '.dockerignore'
+      - '.github/workflows/docker-validation.yml'
+      - '.github/workflows/run-tests.yml'
+      - 'scripts/ci/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Build and smoke test (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'amd64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate Python image tags
+        run: bash scripts/ci/python-runtime.sh
+
+      - name: Build candidate image (no push)
+        run: docker build --pull --tag wastd:pr-validation .
+
+      - name: Smoke test runtime and readiness
+        shell: bash
+        run: |
+          set -euo pipefail
+          cleanup() {
+            if [[ "$1" != 0 ]]; then
+              docker logs wastd-smoke-app 2>/dev/null || true
+              docker logs wastd-smoke-db 2>/dev/null || true
+            fi
+            docker rm -f wastd-smoke-app wastd-smoke-db >/dev/null 2>&1 || true
+            docker network rm wastd-smoke >/dev/null 2>&1 || true
+          }
+          trap 'cleanup "$?"' EXIT
+          # PostgreSQL is sufficient for the readiness probe's SELECT 1.
+          # The existing Django tests use PostGIS for actual spatial integration.
+          docker pull postgres:16-alpine
+          docker network create --internal wastd-smoke
+          docker run -d --name wastd-smoke-db --network wastd-smoke \
+            --network-alias postgres -e POSTGRES_PASSWORD=ci-only-password \
+            --tmpfs /var/lib/postgresql/data postgres:16-alpine
+          for attempt in {1..30}; do
+            if docker exec wastd-smoke-db pg_isready -U postgres; then break; fi
+            sleep 2
+          done
+          docker exec wastd-smoke-db pg_isready -U postgres
+
+          docker run -d --name wastd-smoke-app --network wastd-smoke \
+            --read-only --tmpfs /tmp \
+            -e DATABASE_URL=postgis://postgres:ci-only-password@postgres:5432/postgres \
+            -e ALLOWED_HOSTS=localhost,127.0.0.1 \
+            wastd:pr-validation
+
+          # Verify the actual production image, native libraries and ODBC registration.
+          docker exec wastd-smoke-app python --version
+          docker exec wastd-smoke-app python -c 'from django.contrib.gis.gdal import SpatialReference; import pandas, PIL, psycopg, pyodbc; assert SpatialReference(4326).srid == 4326; assert "ODBC Driver 18 for SQL Server" in pyodbc.drivers()'
+          docker exec wastd-smoke-app python manage.py check
+
+          for attempt in {1..30}; do
+            if docker exec wastd-smoke-app python -c 'import urllib.request; assert all(urllib.request.urlopen("http://127.0.0.1:8080/" + p, timeout=3).status == 200 for p in ("livez", "readyz"))'; then
+              echo "Container liveness and database readiness passed"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Container never became live and ready"
+          exit 1
