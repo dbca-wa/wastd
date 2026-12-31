@@ -96,7 +96,7 @@ class ModuleAccessPolicyTests(SimpleTestCase):
         self.assertEqual(parse_qs(target.query)["next"], [request.get_full_path()])
 
     def test_public_routes_are_not_intercepted_by_module_gate(self):
-        for name in ("home", "login", "privacy"):
+        for name in ("home", "login", "privacy_notice"):
             with self.subTest(route=name):
                 self.assertIsNone(self.gate(name, AnonymousUser()))
 
