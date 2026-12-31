@@ -1,0 +1,25 @@
+{
+  "labels": {
+    "low": {"name": "risk: low", "color": "0e8a16", "description": "Low functional regression risk; standard CI and review"},
+    "medium": {"name": "risk: medium", "color": "fbca04", "description": "Medium functional regression risk; targeted regression tests"},
+    "high": {"name": "risk: high", "color": "b60205", "description": "High or unclassified functional regression risk; integration review"}
+  },
+  "defaults": {
+    "python": {"patch": "medium", "minor": "medium", "major": "high"},
+    "actions": {"patch": "low", "minor": "medium", "major": "high"},
+    "docker": {"patch": "medium", "minor": "high", "major": "high"}
+  },
+  "dependencies": {
+    "python:django": {"patch": "medium", "minor": "high", "major": "high"},
+    "python:django-filter": {"patch": "medium", "minor": "medium", "major": "medium"},
+    "python:sentry-sdk": {"patch": "medium", "minor": "medium", "major": "medium"},
+    "python:django-fsm": {"patch": "medium", "minor": "high", "major": "high"},
+    "python:django-fsm-2": {"patch": "medium", "minor": "high", "major": "high"},
+    "python:django-fsm-log": {"patch": "medium", "minor": "high", "major": "high"},
+    "python:django-fsm-admin-maintained": {"patch": "medium", "minor": "high", "major": "high"},
+    "python:mssql-django": {"patch": "medium", "minor": "high", "major": "high"},
+    "python:pyodbc": {"patch": "medium", "minor": "high", "major": "high"},
+    "python:psycopg": {"patch": "medium", "minor": "high", "major": "high"},
+    "docker:python": {"patch": "medium", "minor": "high", "major": "high"}
+  }
+}

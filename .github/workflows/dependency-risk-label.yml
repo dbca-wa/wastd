@@ -1,0 +1,41 @@
+name: Dependency risk labels
+
+on:
+  pull_request_target:
+    branches: [main, develop]
+    types: [opened, reopened, synchronize, edited]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+# Serialize events for the same PR; do not cancel unrelated PR requests.
+concurrency:
+  group: dependency-risk-labels-${{ github.event.pull_request.number || 'backfill' }}
+  cancel-in-progress: false
+
+jobs:
+  label:
+    if: >-
+      github.repository == 'dbca-wa/wastd' &&
+      ((github.event_name == 'pull_request_target' &&
+        github.event.pull_request.user.login == 'dependabot[bot]') ||
+       (github.event_name == 'workflow_dispatch' &&
+        github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # Only check out the trusted target branch commit, never the PR head.
+      - name: Check out trusted policy
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify risk classification
+        run: python3 -m unittest discover -s scripts/ci -p test_dependency_risk.py
+      - name: Classify and update labels
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/ci/dependency_risk.py
