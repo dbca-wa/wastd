@@ -33,6 +33,8 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.base.sha || github.sha }}
           persist-credentials: false
+      - name: Verify risk classification
+        run: python3 -m unittest discover -s scripts/ci -p test_dependency_risk.py
       - name: Classify and update labels
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
