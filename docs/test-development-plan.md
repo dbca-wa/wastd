@@ -8,19 +8,18 @@ test suite alone is not a guarantee of compatibility. Reuse Django's test
 runner, the existing PostGIS service, native CI runners and the production
 Dockerfile; do not introduce a new test framework or production-data copies.
 
-## Phase 0 — Dependency acceptance (this PR)
+## Phase 0 — Dependency acceptance (merged #982)
 
-- [ ] Validate on hosted CI that the two Python base tags agree, the approved
-  series guard rejects unapproved feature releases, and Django tests run with
-  the interpreter selected from the candidate Dockerfile (not a fixed CI version).
-- [ ] Verify locked installation and dependency consistency (uv).
-- [ ] Build the actual candidate image on native AMD64 and ARM64 without pushing.
+- [x] Validate the candidate Python version on hosted CI; verify rejected feature
+  releases and mismatched tags with synthetic local checks (seven cases in #982).
+- [x] Verify locked installation and dependency consistency (uv).
+- [x] Build the actual candidate image on native AMD64 and ARM64 without pushing.
   Check Python, native GIS/Python libraries, Microsoft ODBC driver registration,
   Django system checks, Gunicorn startup and /livez + /readyz against disposable
   PostgreSQL in an internal Docker network. This is not a SQL Server connection
   or spatial database test; the Django suite continues to use PostGIS.
-- [ ] Verify no cloud credentials, production endpoints, GHCR publish or deployment.
-- [ ] Review Dependabot Python feature-release exclusions; keep patch updates and
+- [x] Verify no cloud credentials, production endpoints, GHCR publish or deployment.
+- [x] Review Dependabot Python feature-release exclusions; keep patch updates and
   routine image rebuilds. Deliberately change the approved series only after
   official Django/native dependency compatibility review. Do not close security
   alerts without remediation or documented acceptance.
@@ -31,6 +30,48 @@ PR #978 (3.13 → 3.15) is not an approved runtime upgrade; keep 3.13 until an
 intentional upgrade PR verifies a supported target. Do not auto-merge.
 
 ## Phase 1 — Core regression baseline (highest priority after Phase 0)
+
+### Baseline review — 31 December 2026
+
+Reference: `main` at `32877a5c0a73be727dcd9fb8081c61ab3869b365`.
+The merged #982 checks passed (Django tests, OSV and native Docker validation).
+The following is a static inventory of the known test modules inspected at that
+commit, not a measured line coverage report or a runner-discovered test count.
+
+| Inspected area | Existing test methods | Coverage and gaps |
+| --- | ---: | --- |
+| Users / audit log | 9 | Deletion audit, actor metadata, retention, admin deletion, bulk/cascade cases; missing login/session and module access regression |
+| Observations API | 25 | Representative list/detail and filters; missing broader mutation/validation and role boundaries |
+| Observations views | 11 | Home, encounter views and survey merge; existing UI visibility checks do not cover all server-side permissions |
+| Automated QA | 13 | Representative flagging/curation; retry/idempotence and import scenarios remain |
+| WAMTRAM exports | 23 | Row construction, filters, date boundaries, query counts and chunking; real SQL Server and file-level export checks remain |
+| WAMTRAM views | 1 | Bound data-entry form context only |
+| Marine mammal incidents | 0 | Placeholder test module; CRUD, validation, permission and export scenarios remain |
+| **Total inspected** | **82** | Prioritize meaningful assertions over test count |
+
+The ordinary test settings omit the production module access
+middleware. The first Phase 1 slice adds a dedicated module-policy test class
+using real route resolution and user flags, plus HTTP login/logout, negative
+login and access-denial tests with the real middleware enabled only for that
+class. Existing tests retain their settings. The WAMTRAM and marine module
+view bodies are not invoked for allowed-policy checks; no external database
+connection is necessary. This does not establish API, per-record or write
+authorization completeness; assess those separately without publishing
+sensitive details. Local verification used the exact baseline User model and
+middleware, SQLite and stub business routes in a disposable Django harness:
+11 tests passed; a deliberately broken permission check caused failures. This
+is not a full-project or PostGIS execution; hosted CI is the acceptance gate.
+
+Phase 1 delivery checklist:
+
+- [x] Static inventory and baseline hosted workflow status.
+- [ ] Authentication and module access slice: run new tests and full suite on
+  hosted CI; record outcome before marking complete.
+- [ ] Observations mutations, validation and spatial filtering (reuse existing
+  fixtures and view/API tests).
+- [ ] Marine mammal incident CRUD, form validation and permissions.
+- [ ] WAMTRAM file-level export and representative mocked query/view tests.
+- [ ] Migration and additional role/record authorization tests as justified.
 
 Extend existing Django TestCase/TransactionTestCase modules in each app.
 First inventory tests and capture a clean baseline on main; add only missing
