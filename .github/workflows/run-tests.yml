@@ -48,6 +48,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Run DOM safety regression tests
+        run: node --test scripts/ci/test-dom-safety.mjs
+
       - name: Resolve and validate Docker Python version
         id: runtime
         run: |
@@ -67,6 +70,13 @@ jobs:
           uv sync --locked --python "$PYTHON_VERSION"
           .venv/bin/python -c 'import os, sys; expected = tuple(map(int, os.environ["PYTHON_VERSION"].split("."))); assert sys.version_info[:len(expected)] == expected, sys.version; print(sys.version)'
           uv pip check
+
+      - name: Run real-browser regression tests
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          jquery="$(.venv/bin/python -c 'import django; from pathlib import Path; print(Path(django.__file__).parent / "contrib/admin/static/admin/js/vendor/jquery/jquery.min.js")')"
+          node scripts/ci/test-browser-regression.mjs "$jquery"
 
       - name: Run unit tests
         run: |

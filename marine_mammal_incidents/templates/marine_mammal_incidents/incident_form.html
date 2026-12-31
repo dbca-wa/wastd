@@ -414,26 +414,33 @@
 
     // Add new file form function
     function addFileForm() {
-        var form_idx = $('#id_uploaded_file_set-TOTAL_FORMS').val();
-        var emptyForm = `
+        const totalForms = $('#id_uploaded_file_set-TOTAL_FORMS');
+        const formIndex = Number(totalForms.val());
+        if (!/^\d+$/.test(totalForms.val()) || !Number.isSafeInteger(formIndex) || formIndex >= Number.MAX_SAFE_INTEGER) return;
+        const emptyForm = $(`
             <div class="row file-form mb-3">
                 <div class="col-md-4">
                     <label>Attachment name:</label>
-                    <input type="text" name="uploaded_file_set-${form_idx}-title" id="id_uploaded_file_set-${form_idx}-title" class="form-control">
+                    <input type="text" class="form-control">
                 </div>
                 <div class="col-md-6">
                     <label>File:</label>
-                    <input type="file" name="uploaded_file_set-${form_idx}-file" id="id_uploaded_file_set-${form_idx}-file" class="form-control">
+                    <input type="file" class="form-control">
                     <img class="image-preview" src="#" alt="Preview" style="display: none; max-width: 200px; margin-top: 10px;">
                 </div>
                 <div class="col-md-2 text-right">
                     <button type="button" class="btn btn-danger delete-file">Delete</button>
                 </div>
             </div>
-        `;
-        
+        `);
+        // The formset index is data, not markup.
+        ['title', 'file'].forEach(function(field) {
+            const name = `uploaded_file_set-${formIndex}-${field}`;
+            emptyForm.find(field === 'title' ? 'input[type="text"]' : 'input[type="file"]')
+                .attr({name: name, id: `id_${name}`});
+        });
         $('#file-upload-forms').append(emptyForm);
-        $('#id_uploaded_file_set-TOTAL_FORMS').val(parseInt(form_idx) + 1);
+        totalForms.val(formIndex + 1);
     }
 
     $(document).ready(function() {
