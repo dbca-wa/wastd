@@ -1,0 +1,203 @@
+<div class="card border-dark mb-3 egg-datasheet">
+    <div class="card-header">
+        <strong>Egg / Nest Record</strong>
+        <span class="badge badge-warning ml-2">
+            Prototype
+        </span>
+    </div>
+
+    <div class="card-body">
+
+        <div class="alert alert-light border">
+            <strong>Observation Details</strong>
+            <p class="mb-0 text-muted">
+                Location, coordinates, datum, species and turtle tags
+                are taken from the current entry.
+                These details do not need to be entered again.
+            </p>
+        </div>
+
+        <!-- Nest Details -->
+        <h5 class="mt-3">Nest Details</h5>
+
+        <div class="form-row">
+
+            <div class="form-group col-md-6">
+                <label>Date / Time</label>
+                <input
+                    type="text"
+                    class="form-control egg-datetime"
+                    placeholder="DD/MM/YYYY HH:mm"
+                    inputmode="numeric"
+                    maxlength="16"
+                    autocomplete="off"
+                >
+            </div>
+
+            <div class="form-group col-md-6">
+                <label>Datasheet written by</label>
+                <input
+                    type="text"
+                    class="form-control"
+                    placeholder="Person"
+                >
+            </div>
+
+        </div>
+
+        <div class="form-row">
+
+            <div class="form-group col-md-4">
+                <label>Nest tag present?</label>
+                <select class="form-control">
+                    <option value="">Select...</option>
+                    <option value="Y">Yes</option>
+                    <option value="N">No</option>
+                </select>
+            </div>
+
+            <div class="form-group col-md-4">
+                <label>Tag label</label>
+                <input
+                    type="text"
+                    class="form-control"
+                    placeholder="e.g. CN#5"
+                >
+            </div>
+
+            <div class="form-group col-md-4">
+                <label>Date laid</label>
+                <input
+                    type="date"
+                    class="form-control"
+                >
+            </div>
+
+        </div>
+
+        <div class="form-row">
+
+            <div class="form-group col-md-4">
+                <label>Egg count</label>
+                <input
+                    type="number"
+                    min="0"
+                    class="form-control"
+                >
+            </div>
+
+            <div class="form-group col-md-4">
+                <label>Temp logger deployed?</label>
+                <select class="form-control">
+                    <option value="">Select...</option>
+                    <option value="Y">Yes</option>
+                    <option value="N">No</option>
+                </select>
+            </div>
+
+            <div class="form-group col-md-4">
+                <label>Logger ID</label>
+                <input
+                    type="text"
+                    class="form-control"
+                >
+            </div>
+
+        </div>
+
+        <!-- Egg Measurements -->
+        <h5 class="mt-4">Egg Measurements</h5>
+
+        <div class="table-responsive">
+            <table class="table table-bordered egg-measurements-table">
+
+                <thead>
+                    <tr>
+                        <th style="width: 10%">Egg</th>
+                        <th>Min diameter (mm)</th>
+                        <th>Max diameter (mm)</th>
+                        <th>Weight (g)</th>
+                        <th style="width: 90px"></th>
+                    </tr>
+                </thead>
+
+                <tbody class="egg-measurements-body">
+                    <tr>
+                        <td class="egg-number">1</td>
+
+                        <td>
+                            <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                class="form-control"
+                            >
+                        </td>
+
+                        <td>
+                            <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                class="form-control"
+                            >
+                        </td>
+
+                        <td>
+                            <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                class="form-control"
+                            >
+                        </td>
+
+                        <td>
+                            <button
+                                type="button"
+                                class="btn btn-danger btn-sm remove-egg"
+                            >
+                                Remove
+                            </button>
+                        </td>
+                    </tr>
+                </tbody>
+
+            </table>
+        </div>
+
+        <button
+            type="button"
+            class="btn btn-success add-egg-measurement"
+        >
+            + Add Egg
+        </button>
+
+        <!-- Nest Location -->
+        <h5 class="mt-4">Nest Location</h5>
+
+        <div class="form-group">
+            <label>Schematic and Description</label>
+            <textarea
+                class="form-control"
+                rows="4"
+                placeholder="Nest location description..."
+            ></textarea>
+        </div>
+
+        <div class="form-group">
+            <label>Upload schematic / photo</label>
+            <input
+                type="file"
+                class="form-control-file"
+                accept="image/*"
+            >
+        </div>
+
+        <div class="alert alert-warning mt-4 mb-0">
+            <strong>Prototype only.</strong>
+            Egg / Nest Record data is not yet saved.
+        </div>
+
+    </div>
+</div>
