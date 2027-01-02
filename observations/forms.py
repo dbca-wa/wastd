@@ -15,20 +15,19 @@ class SurveyMergeForm(forms.Form):
     survey_duplicates = SurveyChoiceField(
         label="Duplicate surveys",
         queryset=Survey.objects.none(),
-        required=False,
+        required=True,
     )
     save_button = Submit("save", "Merge duplicate", css_class="btn-lg")
     cancel_button = Submit("cancel", "Cancel", css_class="btn-secondary")
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, survey, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        instance = kwargs["instance"]
-        self.fields["survey_duplicates"].queryset = instance.duplicate_surveys
+        self.fields["survey_duplicates"].queryset = survey.duplicate_surveys
         self.helper = FormHelper()
         self.helper.layout = Layout(
             Div(
                 Fieldset(
-                    f"{instance.label_short()} - merge duplicate survey",
+                    f"{survey.label_short()} - merge duplicate survey",
                     HTML("<div>Merge the selected survey below into this one and adopt any encounters from the duplicate.</div>"),
                     Field("survey_duplicates"),
                 ),

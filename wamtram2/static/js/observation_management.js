@@ -937,34 +937,24 @@ function setSamples() {
     }
 
     initialData.samples.forEach(sample => {
-        sampleContainer.insertAdjacentHTML(
-            'beforeend',
-            generateSampleHtml(sample)
-        );
+        sampleContainer.append(createSampleElement(sample));
     });
 }
 
-function generateSampleHtml(sample = {}) {
+function createSampleElement(sample = {}) {
     const tissueTypes = JSON.parse(
         document.getElementById('tissue-types-data').textContent
     );
-    return `
+    const template = document.createElement('template');
+    // Only static markup is parsed; model values are assigned as DOM properties.
+    template.innerHTML = `
         <div class="sample-row card mb-3"
-             data-sample-id="${sample.sample_id || ''}">
+             data-sample-id="">
             <div class="card-body">
                 <div class="form-row">
                     <div class="col-md-3">
                         <label>Tissue Type</label>
                         <select class="form-control" name="tissue_type">
-                            ${tissueTypes.map(type => `
-                                <option
-                                    value="${type.tissue_type}"
-                                    ${String(sample.tissue_type || '') === String(type.tissue_type)
-                                        ? 'selected'
-                                        : ''}>
-                                    ${type.description}
-                                </option>
-                            `).join('')}
                         </select>
                     </div>
 
@@ -973,7 +963,7 @@ function generateSampleHtml(sample = {}) {
                         <input type="text"
                                class="form-control"
                                name="sample_label"
-                               value="${sample.sample_label || ''}">
+                               value="">
                     </div>
 
                     <div class="col-md-5">
@@ -981,7 +971,7 @@ function generateSampleHtml(sample = {}) {
                         <input type="text"
                                class="form-control"
                                name="comments"
-                               value="${sample.comments || ''}">
+                               value="">
                     </div>
 
                     <div class="col-md-1">
@@ -995,6 +985,19 @@ function generateSampleHtml(sample = {}) {
             </div>
         </div>
     `;
+    const row = template.content.firstElementChild;
+    row.dataset.sampleId = sample.sample_id || '';
+    const select = row.querySelector('[name="tissue_type"]');
+    tissueTypes.forEach(type => {
+        const option = document.createElement('option');
+        option.value = String(type.tissue_type);
+        option.textContent = type.description ?? '';
+        option.selected = String(sample.tissue_type || '') === String(type.tissue_type);
+        select.append(option);
+    });
+    row.querySelector('[name="sample_label"]').value = sample.sample_label || '';
+    row.querySelector('[name="comments"]').value = sample.comments || '';
+    return row;
 }
 
 function saveOriginalFormData() {
@@ -1657,10 +1660,7 @@ function addSample() {
         sampleContainer.innerHTML = '';
     }
 
-    sampleContainer.insertAdjacentHTML(
-        'beforeend',
-        generateSampleHtml()
-    );
+    sampleContainer.append(createSampleElement());
 }
 
 function deleteSample(event) {

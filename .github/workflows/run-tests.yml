@@ -8,6 +8,7 @@ on:
   pull_request:
     branches:
       - main
+      - develop
   workflow_dispatch:
 
 permissions:
@@ -16,7 +17,7 @@ permissions:
 jobs:
   run_tests:
     name: Run Django Tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       DATABASE_URL: postgis://postgres:postgres@localhost:5432/postgres
       LOCAL_MEDIA_STORAGE: true
@@ -31,7 +32,7 @@ jobs:
         options: --mount type=tmpfs,destination=/var/lib/postgresql/data --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
     steps:
       - name: Harden the GitHub runner
-        uses: step-security/harden-runner@e14015d583714f6e62063499dc959a02595150a1 # v2.21.1
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
 
@@ -47,16 +48,40 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Test vulnerability summary
+        run: python3 -m unittest discover -s scripts/ci -p test_summarise_trivy.py
+
+      - name: Run DOM safety regression tests
+        run: node --test scripts/ci/test-dom-safety.mjs
+
+      - name: Resolve and validate Docker Python version
+        id: runtime
+        run: |
+          version="$(bash scripts/ci/python-runtime.sh)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - name: Install uv
-        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          python-version: '3.13'
+          python-version: ${{ steps.runtime.outputs.version }}
           enable-cache: true
 
       - name: Install dependencies
-        run: uv sync
+        env:
+          PYTHON_VERSION: ${{ steps.runtime.outputs.version }}
+        run: |
+          uv sync --locked --python "$PYTHON_VERSION"
+          .venv/bin/python -c 'import os, sys; expected = tuple(map(int, os.environ["PYTHON_VERSION"].split("."))); assert sys.version_info[:len(expected)] == expected, sys.version; print(sys.version)'
+          uv pip check
+
+      - name: Run real-browser regression tests
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          jquery="$(.venv/bin/python -c 'import django; from pathlib import Path; print(Path(django.__file__).parent / "contrib/admin/static/admin/js/vendor/jquery/jquery.min.js")')"
+          node scripts/ci/test-browser-regression.mjs "$jquery"
 
       - name: Run unit tests
         run: |
-          uv run python manage.py collectstatic
-          uv run python manage.py test --noinput --failfast --verbosity 0 --settings wastd.test-settings
+          .venv/bin/python manage.py collectstatic
+          .venv/bin/python manage.py test --noinput --failfast --verbosity 0 --settings wastd.test-settings

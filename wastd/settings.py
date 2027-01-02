@@ -82,6 +82,7 @@ INSTALLED_APPS = [
     "reversion",
     "phonenumber_field",
     "crispy_forms",
+    "crispy_bootstrap4",
     "bootstrap4",
     "webtemplate_dbca",
     "django_filters",

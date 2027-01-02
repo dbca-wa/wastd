@@ -1,0 +1,32 @@
+{
+  "labels": {
+    "low": {"name": "merge-risk: low", "color": "0e8a16", "description": "Low functional regression risk; standard CI and review"},
+    "medium": {"name": "merge-risk: medium", "color": "fbca04", "description": "Medium functional regression risk; targeted regression tests"},
+    "high": {"name": "merge-risk: high", "color": "b60205", "description": "High or unclassified functional regression risk; integration review"}
+  },
+  "vulnerability_labels": {
+    "critical": {"name": "vuln: critical", "color": "8b0000", "description": "Critical severity of a verified fixed advisory for the named update"},
+    "high": {"name": "vuln: high", "color": "b60205", "description": "High severity of a verified fixed advisory for the named update"},
+    "medium": {"name": "vuln: medium", "color": "fbca04", "description": "Medium severity of a verified fixed advisory for the named update"},
+    "low": {"name": "vuln: low", "color": "0e8a16", "description": "Low severity of a verified fixed advisory for the named update"},
+    "unverified": {"name": "vuln: unverified", "color": "c5def5", "description": "No verified severity of a fixed advisory; not a clean vulnerability scan"}
+  },
+  "defaults": {
+    "python": {"patch": "medium", "minor": "medium", "major": "high"},
+    "actions": {"patch": "low", "minor": "medium", "major": "high"},
+    "docker": {"patch": "medium", "minor": "high", "major": "high"}
+  },
+  "dependencies": {
+    "python:django": {"patch": "medium", "minor": "high", "major": "high"},
+    "python:django-filter": {"patch": "medium", "minor": "medium", "major": "medium"},
+    "python:sentry-sdk": {"patch": "medium", "minor": "medium", "major": "medium"},
+    "python:django-fsm": {"patch": "medium", "minor": "high", "major": "high"},
+    "python:django-fsm-2": {"patch": "medium", "minor": "high", "major": "high"},
+    "python:django-fsm-log": {"patch": "medium", "minor": "high", "major": "high"},
+    "python:django-fsm-admin-maintained": {"patch": "medium", "minor": "high", "major": "high"},
+    "python:mssql-django": {"patch": "medium", "minor": "high", "major": "high"},
+    "python:pyodbc": {"patch": "medium", "minor": "high", "major": "high"},
+    "python:psycopg": {"patch": "medium", "minor": "high", "major": "high"},
+    "docker:python": {"patch": "medium", "minor": "high", "major": "high"}
+  }
+}

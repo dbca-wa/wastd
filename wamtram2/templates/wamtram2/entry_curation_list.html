@@ -900,14 +900,13 @@
 
             const entryId = row.data('entry-id');
             const currentValue = row.find(`td[data-field="${selectedField}"] .view-mode`).text().trim();
+            const previewRow = $('<tr>');
+            $('<td>').text(entryId).appendTo(previewRow);
+            $('<td>').text(currentValue || '-').appendTo(previewRow);
+            $('<td>').text(newValue).appendTo(previewRow);
+
+            previewBody.append(previewRow);
             
-            previewBody.append(`
-                <tr>
-                    <td>${entryId}</td>
-                    <td>${currentValue || '-'}</td>
-                    <td>${newValue}</td>
-                </tr>
-            `);
         });
     }
 

@@ -176,8 +176,10 @@
                 return;
             }
 
-            var previewHtml = '<table class="table table-striped">';
-            previewHtml += '<thead><tr><th>Night</th><th>Batch Code</th><th>Date</th></tr></thead><tbody>';
+            var previewTable = $('<table class="table table-striped">');
+            previewTable.append('<thead><tr><th>Night</th><th>Batch Code</th><th>Date</th></tr></thead>');
+            var previewBody = $('<tbody>');
+            previewTable.append(previewBody);
 
             var currentDate = startDate ? new Date(startDate) : null;
 
@@ -190,15 +192,18 @@
                     currentDate.toISOString().split('T')[0] : 
                     '-';
 
-                previewHtml += `<tr><td>${night}</td><td>${batchCode}</td><td>${dateStr}</td></tr>`;
+                var row = $('<tr>');
+                [night, batchCode, dateStr].forEach(function(value) {
+                    row.append($('<td>').text(value));
+                });
+                previewBody.append(row);
 
                 if (currentDate) {
                     currentDate.setDate(currentDate.getDate() + 1);
                 }
             }
 
-            previewHtml += '</tbody></table>';
-            $('#previewContent').html(previewHtml);
+            $('#previewContent').empty().append(previewTable);
             $('#previewSection').show();
         }
 

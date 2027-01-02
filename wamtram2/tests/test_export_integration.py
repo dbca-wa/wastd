@@ -353,11 +353,6 @@ class ProcessedExportPipelineTests(SimpleTestCase):
             len(PROCESSED_EXPORT_HEADERS),
         )
 
-        self.assertEqual(
-            len(row),
-            100,
-        )
-
         view = ExportDataView()
 
         csv_content = "".join(

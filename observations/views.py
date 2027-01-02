@@ -158,6 +158,11 @@ class SurveyMerge(BreadcrumbContextMixin, FormView):
     def get_object(self):
         return Survey.objects.get(pk=self.kwargs["pk"])
 
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["survey"] = self.get_object()
+        return kwargs
+
     def get_breadcrumbs(self, request, obj=None, add=False):
         return (
             Breadcrumb("Home", reverse("home")),

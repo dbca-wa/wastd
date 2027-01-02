@@ -54,3 +54,6 @@ issues within software dependencies and built outputs. Where security issues
 are identified within project dependencies and/or outputs, updates to mitigate
 those issues will be incorporated into our normal development cycle and
 mitigated as soon as practical.
+
+For operational guidance, see the
+[vulnerability management runbook](docs/vulnerability-management.md).
