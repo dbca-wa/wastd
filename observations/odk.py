@@ -1,7 +1,11 @@
+from contextlib import ExitStack
 from datetime import datetime, timedelta
+import logging
+from math import isfinite
+
 from dateutil import parser
 from django.conf import settings
-import logging
+from django.db import transaction
 
 from users.models import User
 from wastd.odk import (
@@ -66,8 +70,66 @@ def get_user(reporter):
     return user
 
 
+def _track_photos(submission):
+    """Yield photo descriptions and filenames in form order, skipping empty optional photos."""
+
+    def repeat(group, item):
+        if group not in submission:
+            return []
+        values = submission[group][item]
+        return values if isinstance(values, list) else [values]
+
+    if "nest_photos" in submission:
+        for key in ("photo_nest_1", "photo_nest_2", "photo_nest_3"):
+            if filename := submission["nest_photos"].get(key):
+                yield "Photo of nest", filename
+    if "egg_count" in submission:
+        yield "Photo of nest eggs", submission["egg_count"]["photo_eggs"]
+    for item in repeat("disturbance_observations", "disturbance_observation"):
+        yield "Photo of nest disturbance", item["photo_disturbance"]
+    if "track_photos" in submission:
+        for key in ("photo_track_1", "photo_track_2"):
+            if filename := submission["track_photos"].get(key):
+                yield "Photo of track", filename
+    if filename := submission.get("nest_tag", {}).get("photo_tag"):
+        yield "Photo of nest tag", filename
+    for item in repeat("loggers", "logger_details"):
+        if filename := item.get("photo_logger"):
+            yield "Photo of logger", filename
+    if "fan_angles" in submission:
+        yield "Seawards photo of fan angles", submission["fan_angles"]["photo_hatchling_tracks_seawards"]
+        yield "Relief photo of fan angles", submission["fan_angles"]["photo_hatchling_tracks_relief"]
+        for item in repeat("outlier_tracks", "outlier_track"):
+            yield "Outlier track of fan angles", item["outlier_track_photo"]
+        for item in repeat("light_sources", "light_source"):
+            if filename := item.get("light_source_photo"):
+                yield "Light source photo", filename
+
+
+def _remove_failed_photo(storage, name):
+    """Clean up only the file returned by storage for this failed attempt."""
+    try:
+        storage.delete(name)
+    except Exception:
+        LOGGER.exception("Could not remove a newly saved photo after a failed Track or Nest import")
+
+
+def _save_track_photos(encounter, photos, rollback):
+    for title, filename, attachment in photos:
+        photo = MediaAttachment(
+            encounter=encounter,
+            source=LegacySourceMixin.SOURCE_DIGITAL_CAPTURE_ODK,
+            media_type="photograph",
+            title=f"{title} {filename}",
+        )
+        # File storage lives outside the DB transaction. Track its actual name before the SQL insert.
+        photo.attachment.save(filename, attachment, save=False)
+        rollback.callback(_remove_failed_photo, photo.attachment.storage, photo.attachment.name)
+        photo.save()
+
+
 def import_turtle_track_or_nest(form_id="turtle_track_or_nest", auth_headers=None):
-    """Import submissions to the Turtle Track or Nest ODK form.
+    """Import Turtle Track or Nest submissions and return the new encounter IDs for survey linking.
     Each submission should create:
         1 TurtleNestEncounter
         0-1 TurtleNestObservation (egg count)
@@ -87,12 +149,38 @@ def import_turtle_track_or_nest(form_id="turtle_track_or_nest", auth_headers=Non
     LOGGER.info(f"Downloading {form_id} submission data")
     submissions = get_form_submission_data(auth_headers, project_id, form_id)
     LOGGER.info(f"Downloaded {form_id} submission data")
+    imported_ids = []
     for submission in submissions:
+        instance_id = None
         try:
             instance_id = submission["meta"]["instanceID"]
-            if TurtleNestEncounter.objects.filter(source="odk", source_id=instance_id):
-                continue  # Skip records already imported.
+            if not isinstance(instance_id, str) or not instance_id.strip():
+                raise ValueError("Missing ODK instance ID")
+            if TurtleNestEncounter.objects.filter(source="odk", source_id=instance_id).exists():
+                continue
 
+            # Download to temporary files before opening a database transaction.
+            with ExitStack() as downloads:
+                photos = []
+                for title, filename in _track_photos(submission):
+                    if not filename:
+                        raise ValueError(f"Missing required photo: {title}")
+                    attachment = get_submission_attachment(auth_headers, project_id, form_id, instance_id, filename)
+                    downloads.callback(attachment.close)
+                    photos.append((title, filename, attachment))
+
+                imported_ids.append(_save_track_or_nest(submission, instance_id, photos))
+        except Exception:
+            LOGGER.exception("Exception during import of ODK %s submission %s", form_id, instance_id)
+    return imported_ids
+
+
+def _save_track_or_nest(submission, instance_id, photos):
+    """Save a single submission and clean up its new media if the transaction fails."""
+    with ExitStack() as rollback:
+        # The parent is the deduplication key. Commit it only with all of its observations.
+        # Release file cleanup only after a commit, never after a nested savepoint.
+        with transaction.atomic(durable=True):
             # Try to match the reporter to an existing user. If not, create a new one.
             reporter = submission["reporter"]
             user = get_user(reporter)
@@ -136,51 +224,6 @@ def import_turtle_track_or_nest(form_id="turtle_track_or_nest", auth_headers=Non
             encounter.save()
             LOGGER.info(f"Created TurtleNestEncounter: {encounter}")
 
-            # get any nest photos
-            if "nest_photos" in submission:
-                nest_photos = submission["nest_photos"]
-                if nest_photos["photo_nest_1"]:
-                    filename = nest_photos["photo_nest_1"]
-                    LOGGER.info(f"Downloading {filename}")
-                    attachment = get_submission_attachment(auth_headers, project_id, form_id, instance_id, filename)
-                    photo = MediaAttachment(
-                        encounter=encounter,
-                        source=LegacySourceMixin.SOURCE_DIGITAL_CAPTURE_ODK,
-                        media_type="photograph",
-                        title=f"Photo of nest {filename}",
-                        attachment=attachment,
-                    )
-                    photo.save()
-                    LOGGER.info(f"Created MediaAttachment {photo}")
-
-                if nest_photos["photo_nest_2"]:
-                    filename = nest_photos["photo_nest_2"]
-                    LOGGER.info(f"Downloading {filename}")
-                    attachment = get_submission_attachment(auth_headers, project_id, form_id, instance_id, filename)
-                    photo = MediaAttachment(
-                        encounter=encounter,
-                        source=LegacySourceMixin.SOURCE_DIGITAL_CAPTURE_ODK,
-                        media_type="photograph",
-                        title=f"Photo of nest {filename}",
-                        attachment=attachment,
-                    )
-                    photo.save()
-                    LOGGER.info(f"Created MediaAttachment {photo}")
-
-                if nest_photos["photo_nest_3"]:
-                    filename = nest_photos["photo_nest_3"]
-                    LOGGER.info(f"Downloading {filename}")
-                    attachment = get_submission_attachment(auth_headers, project_id, form_id, instance_id, filename)
-                    photo = MediaAttachment(
-                        encounter=encounter,
-                        source=LegacySourceMixin.SOURCE_DIGITAL_CAPTURE_ODK,
-                        media_type="photograph",
-                        title=f"Photo of nest {filename}",
-                        attachment=attachment,
-                    )
-                    photo.save()
-                    LOGGER.info(f"Created MediaAttachment {photo}")
-
             # TurtleNestObservation object
             if "egg_count" in submission:
                 observation = submission["egg_count"]
@@ -208,20 +251,6 @@ def import_turtle_track_or_nest(form_id="turtle_track_or_nest", auth_headers=Non
                 nest_observation.save()
                 LOGGER.info(f"Created TurtleNestObservation {nest_observation}")
 
-                # Photo of eggs.
-                filename = observation["photo_eggs"]
-                LOGGER.info(f"Downloading {filename}")
-                attachment = get_submission_attachment(auth_headers, project_id, form_id, instance_id, filename)
-                photo = MediaAttachment(
-                    encounter=encounter,
-                    source=LegacySourceMixin.SOURCE_DIGITAL_CAPTURE_ODK,
-                    media_type="photograph",
-                    title=f"Photo of nest eggs {filename}",
-                    attachment=attachment,
-                )
-                photo.save()
-                LOGGER.info(f"Created MediaAttachment {photo}")
-
             # TurtleNestDisturbanceObservation objects
             if "disturbance_observations" in submission:
                 # Might be a list or a single object :|
@@ -242,49 +271,9 @@ def import_turtle_track_or_nest(form_id="turtle_track_or_nest", auth_headers=Non
                     disturbance.save()
                     LOGGER.info(f"Created TurtleNestDisturbanceObservation: {disturbance}")
 
-                    # All photos are associated with the parent Encounter, as another Observation subclass.
-                    filename = observation["photo_disturbance"]
-                    LOGGER.info(f"Downloading {filename}")
-                    attachment = get_submission_attachment(auth_headers, project_id, form_id, instance_id, filename)
-                    photo = MediaAttachment(
-                        encounter=encounter,
-                        source=LegacySourceMixin.SOURCE_DIGITAL_CAPTURE_ODK,
-                        media_type="photograph",
-                        title=f"Photo of nest disturbance {filename}",
-                        attachment=attachment,
-                    )
-                    photo.save()
-                    LOGGER.info(f"Created MediaAttachment {photo}")
-
             # TurtleTrackObservation object.
             if "track_photos" in submission:
                 track_observation = submission["track_photos"]
-                if track_observation["photo_track_1"]:
-                    filename = track_observation["photo_track_1"]
-                    LOGGER.info(f"Downloading {filename}")
-                    attachment = get_submission_attachment(auth_headers, project_id, form_id, instance_id, filename)
-                    photo = MediaAttachment(
-                        encounter=encounter,
-                        source=LegacySourceMixin.SOURCE_DIGITAL_CAPTURE_ODK,
-                        media_type="photograph",
-                        title=f"Photo of track {filename}",
-                        attachment=attachment,
-                    )
-                    photo.save()
-                    LOGGER.info(f"Created MediaAttachment {photo}")
-                if track_observation["photo_track_2"]:
-                    filename = track_observation["photo_track_2"]
-                    LOGGER.info(f"Downloading {filename}")
-                    attachment = get_submission_attachment(auth_headers, project_id, form_id, instance_id, filename)
-                    photo = MediaAttachment(
-                        encounter=encounter,
-                        source=LegacySourceMixin.SOURCE_DIGITAL_CAPTURE_ODK,
-                        media_type="photograph",
-                        title=f"Photo of track {filename}",
-                        attachment=attachment,
-                    )
-                    photo.save()
-                    LOGGER.info(f"Created MediaAttachment {photo}")
                 if any(
                     [
                         track_observation["max_track_width_front"],
@@ -327,20 +316,6 @@ def import_turtle_track_or_nest(form_id="turtle_track_or_nest", auth_headers=Non
                 )
                 tag_observation.save()
                 LOGGER.info(f"Created NestTagObservation {tag_observation}")
-                # Tag photo
-                if submission["nest_tag"]["photo_tag"]:
-                    filename = submission["nest_tag"]["photo_tag"]
-                    LOGGER.info(f"Downloading {filename}")
-                    attachment = get_submission_attachment(auth_headers, project_id, form_id, instance_id, filename)
-                    photo = MediaAttachment(
-                        encounter=encounter,
-                        source=LegacySourceMixin.SOURCE_DIGITAL_CAPTURE_ODK,
-                        media_type="photograph",
-                        title=f"Photo of nest tag {filename}",
-                        attachment=attachment,
-                    )
-                    photo.save()
-                    LOGGER.info(f"Created MediaAttachment {photo}")
 
             # LoggerObservation objects
             if "loggers" in submission:
@@ -360,20 +335,6 @@ def import_turtle_track_or_nest(form_id="turtle_track_or_nest", auth_headers=Non
                     )
                     logger_observation.save()
                     LOGGER.info(f"Created LoggerObservation: {logger_observation}")
-
-                    if logger["photo_logger"]:
-                        filename = logger["photo_logger"]
-                        LOGGER.info(f"Downloading {filename}")
-                        attachment = get_submission_attachment(auth_headers, project_id, form_id, instance_id, filename)
-                        photo = MediaAttachment(
-                            encounter=encounter,
-                            source=LegacySourceMixin.SOURCE_DIGITAL_CAPTURE_ODK,
-                            media_type="photograph",
-                            title=f"Photo of logger {filename}",
-                            attachment=attachment,
-                        )
-                        photo.save()
-                        LOGGER.info(f"Created MediaAttachment {photo}")
 
             # HatchlingMorphometricObservation objects
             if "hatchling_measurements" in submission:
@@ -400,34 +361,6 @@ def import_turtle_track_or_nest(form_id="turtle_track_or_nest", auth_headers=Non
             # TurtleHatchlingEmergenceObservation objects
             if "fan_angles" in submission:
                 fan = submission["fan_angles"]
-
-                # Seawards photo
-                filename = fan["photo_hatchling_tracks_seawards"]
-                LOGGER.info(f"Downloading {filename}")
-                attachment = get_submission_attachment(auth_headers, project_id, form_id, instance_id, filename)
-                photo = MediaAttachment(
-                    encounter=encounter,
-                    source=LegacySourceMixin.SOURCE_DIGITAL_CAPTURE_ODK,
-                    media_type="photograph",
-                    title=f"Seawards photo of fan angles {filename}",
-                    attachment=attachment,
-                )
-                photo.save()
-                LOGGER.info(f"Created MediaAttachment {photo}")
-
-                # Relief photo
-                filename = fan["photo_hatchling_tracks_relief"]
-                LOGGER.info(f"Downloading {filename}")
-                attachment = get_submission_attachment(auth_headers, project_id, form_id, instance_id, filename)
-                photo = MediaAttachment(
-                    encounter=encounter,
-                    source=LegacySourceMixin.SOURCE_DIGITAL_CAPTURE_ODK,
-                    media_type="photograph",
-                    title=f"Relief photo of fan angles {filename}",
-                    attachment=attachment,
-                )
-                photo.save()
-                LOGGER.info(f"Created MediaAttachment {photo}")
 
                 emergence_obs = TurtleHatchlingEmergenceObservation(
                     encounter=encounter,
@@ -472,19 +405,6 @@ def import_turtle_track_or_nest(form_id="turtle_track_or_nest", auth_headers=Non
                         )
                         outlier_obs.save()
                         LOGGER.info(f"Created TurtleHatchlingEmergenceOutlierObservation {outlier_obs}")
-                        # Outlier photo
-                        filename = outlier["outlier_track_photo"]
-                        LOGGER.info(f"Downloading {filename}")
-                        attachment = get_submission_attachment(auth_headers, project_id, form_id, instance_id, filename)
-                        photo = MediaAttachment(
-                            encounter=encounter,
-                            source=LegacySourceMixin.SOURCE_DIGITAL_CAPTURE_ODK,
-                            media_type="photograph",
-                            title=f"Outlier track of fan angles {filename}",
-                            attachment=attachment,
-                        )
-                        photo.save()
-                        LOGGER.info(f"Created MediaAttachment {photo}")
 
                 if "light_sources" in submission:
                     # Might be a list or a single object :|
@@ -496,28 +416,35 @@ def import_turtle_track_or_nest(form_id="turtle_track_or_nest", auth_headers=Non
                         source_obs = LightSourceObservation(
                             encounter=encounter,
                             source=LegacySourceMixin.SOURCE_DIGITAL_CAPTURE_ODK,
-                            bearing_light_degrees=int(source["light_bearing_manual"]) if source["light_bearing_manual"] else None,
+                            bearing_light_degrees=float(source["light_bearing_manual"])
+                            if source["light_bearing_manual"] not in (None, "")
+                            else None,
                             light_source_type=source["light_source_type"],
                             light_source_description=source["light_source_description"],
                         )
+                        if source_obs.bearing_light_degrees is not None and not isfinite(source_obs.bearing_light_degrees):
+                            raise ValueError("Light bearing must be finite")
                         source_obs.save()
                         LOGGER.info(f"Created LightSourceObservation {source_obs}")
 
-                        # Light source photo
-                        filename = source["light_source_photo"]
-                        LOGGER.info(f"Downloading {filename}")
-                        attachment = get_submission_attachment(auth_headers, project_id, form_id, instance_id, filename)
-                        photo = MediaAttachment(
-                            encounter=encounter,
-                            source=LegacySourceMixin.SOURCE_DIGITAL_CAPTURE_ODK,
-                            media_type="photograph",
-                            title=f"Light source photo {filename}",
-                            attachment=attachment,
-                        )
-                        photo.save()
-                        LOGGER.info(f"Created MediaAttachment {photo}")
-        except:
-            LOGGER.exception(f"Exception during import of ODK {form_id} submission {instance_id}")
+            _save_track_photos(encounter, photos, rollback)
+        rollback.pop_all()
+    return encounter.pk
+
+
+def link_late_track_encounters(imported_ids):
+    """After both visit imports, link new encounters missed by the Survey post_save signal."""
+    unclaimed = Encounter.objects.filter(pk__in=imported_ids, survey__isnull=True)
+    for pk, point, when in unclaimed.values_list("pk", "where", "when"):
+        # Mirror claim_encounters in reverse. Two matches are enough to rule out a unique owner.
+        matches = list(
+            Survey.objects.filter(production=True, site__geom__covers=point, start_time__lte=when, end_time__gte=when)
+            .order_by()
+            .values_list("pk", "site_id")[:2]
+        )
+        if len(matches) == 1:
+            survey_id, site_id = matches[0]
+            Encounter.objects.filter(pk=pk, survey__isnull=True).update(survey_id=survey_id, site_id=site_id)
 
 
 def import_turtle_track_or_nest_simple(form_id="beach_tracks_nest_simple", auth_headers=None):
