@@ -129,7 +129,7 @@ def _save_track_photos(encounter, photos, rollback):
 
 
 def import_turtle_track_or_nest(form_id="turtle_track_or_nest", auth_headers=None):
-    """Import submissions to the Turtle Track or Nest ODK form.
+    """Import Turtle Track or Nest submissions and return the new encounter IDs for survey linking.
     Each submission should create:
         1 TurtleNestEncounter
         0-1 TurtleNestObservation (egg count)
@@ -149,6 +149,7 @@ def import_turtle_track_or_nest(form_id="turtle_track_or_nest", auth_headers=Non
     LOGGER.info(f"Downloading {form_id} submission data")
     submissions = get_form_submission_data(auth_headers, project_id, form_id)
     LOGGER.info(f"Downloaded {form_id} submission data")
+    imported_ids = []
     for submission in submissions:
         instance_id = None
         try:
@@ -168,9 +169,10 @@ def import_turtle_track_or_nest(form_id="turtle_track_or_nest", auth_headers=Non
                     downloads.callback(attachment.close)
                     photos.append((title, filename, attachment))
 
-                _save_track_or_nest(submission, instance_id, photos)
+                imported_ids.append(_save_track_or_nest(submission, instance_id, photos))
         except Exception:
             LOGGER.exception("Exception during import of ODK %s submission %s", form_id, instance_id)
+    return imported_ids
 
 
 def _save_track_or_nest(submission, instance_id, photos):
@@ -427,6 +429,22 @@ def _save_track_or_nest(submission, instance_id, photos):
 
             _save_track_photos(encounter, photos, rollback)
         rollback.pop_all()
+    return encounter.pk
+
+
+def link_late_track_encounters(imported_ids):
+    """After both visit imports, link new encounters missed by the Survey post_save signal."""
+    unclaimed = Encounter.objects.filter(pk__in=imported_ids, survey__isnull=True)
+    for pk, point, when in unclaimed.values_list("pk", "where", "when"):
+        # Mirror claim_encounters in reverse. Two matches are enough to rule out a unique owner.
+        matches = list(
+            Survey.objects.filter(production=True, site__geom__covers=point, start_time__lte=when, end_time__gte=when)
+            .order_by()
+            .values_list("pk", "site_id")[:2]
+        )
+        if len(matches) == 1:
+            survey_id, site_id = matches[0]
+            Encounter.objects.filter(pk=pk, survey__isnull=True).update(survey_id=survey_id, site_id=site_id)
 
 
 def import_turtle_track_or_nest_simple(form_id="beach_tracks_nest_simple", auth_headers=None):

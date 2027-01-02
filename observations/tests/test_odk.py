@@ -1,15 +1,18 @@
 """Track or Nest imports with real ORM writes and synthetic ODK responses."""
 
+from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from unittest.mock import patch
 
 import xmltodict
+from django.contrib.gis.geos import Polygon
 from django.core.files.base import ContentFile, File
 from django.core.files.storage import default_storage
+from django.core.management import call_command
 from django.db import IntegrityError, connection
 from django.test import TransactionTestCase, override_settings
 
-from observations.models import Encounter, LightSourceObservation, MediaAttachment, TurtleHatchlingEmergenceObservation
+from observations.models import Area, Encounter, LightSourceObservation, MediaAttachment, Survey, TurtleHatchlingEmergenceObservation
 from observations.odk import _track_photos, import_turtle_track_or_nest
 from users.models import User
 from wastd.odk import get_form_submission_data
@@ -217,6 +220,110 @@ class TrackOrNestImportTests(TransactionTestCase):
         self.run_import(record)
         self.assertEqual(self.bearings(), [90])
         self.assertEqual(MediaAttachment.objects.count(), 3)
+
+    def run_command(self, record, *, include_visits=False):
+        forms = {"turtle_track_or_nest": [record]}
+        if include_visits:
+            visit = {"location": "0 0 0 0", "site_conditions": None}
+            forms["site_visit_start"] = [
+                {
+                    "meta": {"instanceID": "start"},
+                    "reporter": "Test retry",
+                    "device_id": "fixture",
+                    "start_time": "2025-12-31T23:00:00Z",
+                    "site_visit": {**visit, "team": None},
+                }
+            ]
+            forms["site_visit_end"] = [
+                {"meta": {"instanceID": "end"}, "end_time": "2026-01-01T01:00:00Z", "site_visit": {**visit, "comments": None}}
+            ]
+        self.records.side_effect = lambda auth, project, form: forms.get(form, [])
+        with patch("observations.management.commands.odk_download_turtle_forms.get_auth_headers", return_value={"test": "offline"}):
+            call_command("odk_download_turtle_forms")
+
+    def test_photo_retry_rejoins_original_survey_across_command_runs(self):
+        site = Area.objects.create(name="Beach", geom=Polygon.from_bbox((-1, -1, 1, 1)))
+        record = submission("retry", "45")
+        download = self.download.side_effect
+        self.download.side_effect = [ContentFile(b"sea", name="sea.jpg"), OSError("download failed")]
+        self.run_command(record, include_visits=True)
+        self.log.assert_called_once()
+        self.assertFalse(Encounter.objects.exists())
+        original = Survey.objects.get(source_id="start", end_source_id="end", site=site)
+
+        self.download.side_effect = download
+        self.run_command(record, include_visits=True)
+        self.assertEqual(Encounter.objects.get().survey_id, original.pk)
+        self.assertEqual(self.bearings(), [45])
+        self.assertEqual(MediaAttachment.objects.count(), 3)
+
+        self.download.reset_mock()
+        self.run_command(record, include_visits=True)
+        self.download.assert_not_called()
+        call_command("reconstruct_missing_surveys")
+        self.assertEqual(Survey.objects.get().pk, original.pk)
+        self.assertEqual(Encounter.objects.get().survey_id, original.pk)
+        self.log.assert_called_once()
+
+    def create_previous_visit(self):
+        site = Area.objects.create(name="Beach", geom=Polygon.from_bbox((-1, -1, 1, 1)))
+        Survey.objects.create(
+            site=site,
+            reporter=None,
+            start_location=site.centroid,
+            start_time=datetime(2025, 12, 31, 16, 30, tzinfo=UTC),
+            end_time=datetime(2026, 1, 1, 0, 30, tzinfo=UTC),
+        )
+
+    def test_current_batch_visit_takes_priority_over_an_old_estimated_end(self):
+        self.create_previous_visit()
+        self.run_command(submission("fresh", "45"), include_visits=True)
+        self.assertEqual(Encounter.objects.get().survey_id, Survey.objects.get(source_id="start", end_source_id="end").pk)
+        self.log.assert_not_called()
+
+    def test_failed_visit_fetch_does_not_assign_old_survey_or_block_recovery(self):
+        self.create_previous_visit()
+        record = submission("delayed", "45")
+        with patch("observations.management.commands.odk_download_turtle_forms.import_site_visit_start", side_effect=OSError):
+            self.run_command(record)
+        self.log.assert_called_once()
+        self.assertIsNone(Encounter.objects.get().survey_id)
+        self.run_command(record, include_visits=True)
+        self.assertEqual(Encounter.objects.get().survey_id, Survey.objects.get(source_id="start", end_source_id="end").pk)
+        self.log.assert_called_once()
+
+    def test_late_encounter_only_joins_a_unique_production_survey_covering_place_and_time(self):
+        when = datetime(2026, 1, 1, tzinfo=UTC)
+        hour = timedelta(hours=1)
+        site = Area.objects.create(name="Beach", geom=Polygon.from_bbox((0, 0, 1, 1)))
+        other = Area.objects.create(name="Other", geom=Polygon.from_bbox((2, 2, 3, 3)))
+
+        def survey(area, start, end, production=True):
+            return Survey.objects.create(
+                site=area, reporter=None, start_location=area.centroid, start_time=start, end_time=end, production=production
+            )
+
+        survey(site, when - hour, when + hour, production=False)
+        survey(site, when - 2 * hour, when - hour)
+        survey(site, when + hour, when + 2 * hour)
+        survey(other, when - hour, when + hour)
+        self.run_command(submission("outside", "1"))
+        self.assertIsNone(Encounter.objects.get(source_id="outside").survey_id)
+
+        # The point is on the site boundary and both time bounds are inclusive.
+        original = survey(site, when, when + hour)
+        # Simulate a historical encounter deliberately unlinked after the visit was saved.
+        Encounter.objects.filter(source_id="outside").update(survey=None)
+        self.run_command(submission("boundary", "2"))
+        self.assertIsNone(Encounter.objects.get(source_id="outside").survey_id)
+        matched = Encounter.objects.get(source_id="boundary")
+        self.assertEqual((matched.survey_id, matched.site_id), (original.pk, site.pk))
+
+        overlapping = Area.objects.create(name="Overlap", geom=Polygon.from_bbox((-1, -1, 1, 1)))
+        survey(overlapping, when - hour, when)
+        self.run_command(submission("ambiguous", "3"))
+        self.assertIsNone(Encounter.objects.get(source_id="ambiguous").survey_id)
+        self.log.assert_not_called()
 
     def test_media_row_failure_does_not_leave_files_or_remove_existing_media(self):
         filename = default_storage.save("encounter/row/sea.jpg", ContentFile(b"existing"))
