@@ -685,6 +685,19 @@ wheels = [
 ]
 
 [[package]]
+name = "django-fsm-2"
+version = "4.3.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "django" },
+    { name = "django-stubs-ext" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/77/ad/00148dce898f9d79c1c97687dc2800e9db737234c3fd269676b10f29ba3a/django_fsm_2-4.3.0.tar.gz", hash = "sha256:1e47a4b29904c201df16a68208f8e337db826df1488670447d5d0ade87ae7d7f", size = 24681, upload-time = "2026-10-28T09:56:32.073Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ea/64/724c7402174f928e3d797809c90c0f2daf2d92436c107d84845c36d16366/django_fsm_2-4.3.0-py3-none-any.whl", hash = "sha256:6f578e5dda9738418bef12b94d20bcbde4751f12fbf41f7c4bdf10bff5e616a7", size = 28685, upload-time = "2026-10-28T09:56:30.785Z" },
+]
+
+[[package]]
 name = "django-fsm-admin-maintained"
 version = "1.2.6"
 source = { registry = "https://pypi.org/simple" }
@@ -696,16 +709,16 @@ sdist = { url = "https://files.pythonhosted.org/packages/86/34/0afdc550688ada6a1
 
 [[package]]
 name = "django-fsm-log"
-version = "3.1.0"
+version = "6.0.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "django" },
     { name = "django-appconf" },
-    { name = "django-fsm" },
+    { name = "django-fsm-2" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/bd/25/25296d04f9d4bb3717049a4f758f8b3ce5c6614ffea3b9504d1f6e79121f/django-fsm-log-3.1.0.tar.gz", hash = "sha256:9ef766f5e6d7c573d1953cf91df73538a611373cc1ef97488eff19a3f71d6ed6", size = 211700, upload-time = "2023-03-23T16:49:35.939Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/76/cf/30c4fc40252f74a09cbffc1afd3349908da5b11b7f122ae1642d65f3e9bf/django_fsm_log-6.0.0.tar.gz", hash = "sha256:eb6511da626c1d2c8aab26ed2fab987386e2975fe30cf61104d0ff6172ed78db", size = 9188, upload-time = "2026-11-09T12:48:46.431Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/96/0d/45936561ddef8a714d08acfa74a72d5e0b0d4f4775cec78b4cea8b33fd24/django_fsm_log-3.1.0-py3-none-any.whl", hash = "sha256:ac4394f22659e7fb8e5ac42d1cc075490cd5a2af37202377ab2a1cb221c5f3db", size = 14087, upload-time = "2023-03-23T16:49:31.647Z" },
+    { url = "https://files.pythonhosted.org/packages/84/f5/0764d7dd6ca9dc4de784c536b3f3d2ddabeaa789f96ce1416c86b1fba3c3/django_fsm_log-6.0.0-py3-none-any.whl", hash = "sha256:4057f99bad17a96dd6dbbdba7184080b7c95ac67e0f6f3e1607cea9521f22137", size = 14004, upload-time = "2026-11-09T12:48:45.146Z" },
 ]
 
 [[package]]
@@ -1955,7 +1968,7 @@ requires-dist = [
     { name = "django-filter", specifier = "==25.2" },
     { name = "django-fsm", specifier = "==2.8.1" },
     { name = "django-fsm-admin-maintained", specifier = "==1.2.6" },
-    { name = "django-fsm-log", specifier = "==3.1.0" },
+    { name = "django-fsm-log", specifier = "==6.0.0" },
     { name = "django-geojson", specifier = "==4.2.0" },
     { name = "django-grappelli", specifier = "==4.0.4" },
     { name = "django-import-export", specifier = "==4.4.1" },
